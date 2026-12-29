@@ -37,9 +37,9 @@ spec = do
   describe "keyed mac for empty key" $ do
     let msg = BS.pack [1,2,3]
     it "blake2b: empty key matches an all zero key" $
-      B2bAuth.auth (Key BS.empty) msg `shouldBe` B2bAuth.auth (Key (BS.replicate 128 '\0')) msg
+      B2bAuth.auth (Key BS.empty) msg `shouldBe` B2bAuth.auth (Key (BS.replicate 128 0)) msg
     it "blake2s: empty key matches an all zero key" $
-      B2sAuth.auth (Key BS.empty) msg `shouldBe` B2sAuth.auth (Key (BS.replicate 64 '\0')) msg
+      B2sAuth.auth (Key BS.empty) msg `shouldBe` B2sAuth.auth (Key (BS.replicate 64 0)) msg
 
   -- | Running the standard test cases.
   let process hand = parseWith (slurp hand) tests BS.empty
