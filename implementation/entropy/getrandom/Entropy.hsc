@@ -44,6 +44,6 @@ getEntropy l@(BYTES n) ptr = fill (0 :: Int)
           | done >= n = pure l
           | otherwise = do
               r <- c_syscall sysGETRANDOM (ptr `plusPtr` done) (BYTES (n - done)) 0
-              if r < 0
-                then fail "getrandom: system call failed"
-                else fill (done + unBYTES r)
+              case r of
+                BYTES got | got >= 0 -> fill (done + got)
+                _                    -> fail "getrandom: system call failed"
