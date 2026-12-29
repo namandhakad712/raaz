@@ -38,10 +38,14 @@ instance Encodable Base64 where
           -- Otherwise two different strings decode to the same byte,
           -- for example "AR==" and "AQ==" both decode to 0x01, which
           -- is a malleability problem wherever the encoded string
-          -- itself is compared or signed.
+          -- itself is compared or signed. For the "==" case the
+          -- encoder keeps the data in the top two bits of the second
+          -- character, so the low four bits must be zero; for the "="
+          -- case the data is in the top four bits of the third
+          -- character, so the low two bits must be zero.
           canonical
             | padPart == C8.pack "=="
-                = bot2 (unB64 $ unsafeIndex bs (B.length bs - 3)) == 0
+                = bot4 (unB64 $ unsafeIndex bs (B.length bs - 3)) == 0
             | padPart == C8.singleton '='
                 = bot2 (unB64 $ unsafeIndex bs (B.length bs - 2)) == 0
             | otherwise
@@ -57,7 +61,7 @@ instance Show Base64 where
 
 -- | Ignores spaces and newlines.
 instance IsString Base64 where
-  fromString s = case fromByteString (C8.filter (not . isSpace) s) of
+  fromString s = case fromByteString (C8.filter (not . isSpace) (C8.pack s)) of
                    Just b  -> b
                    Nothing -> error "invalid base64 string"
 
