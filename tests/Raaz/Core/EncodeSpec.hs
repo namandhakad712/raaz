@@ -39,7 +39,7 @@ spec = do
       fromByteString ("AR==" :: ByteString) `shouldBe` (Nothing :: Maybe Base64)
 
     it "accepts canonical encodings" $
-      fmap toByteString (fromByteString ("AQ==" :: ByteString))
+      fmap (toByteString :: Base64 -> ByteString) (fromByteString ("AQ==" :: ByteString))
         `shouldBe` Just ("AQ==" :: ByteString)
 
     describe "examples" $ do
