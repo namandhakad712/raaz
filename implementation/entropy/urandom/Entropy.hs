@@ -2,6 +2,7 @@
 module Entropy( getEntropy, entropySource ) where
 
 import System.IO
+import Foreign.Ptr     ( plusPtr )
 import Raaz.Core
 
 
@@ -15,9 +16,14 @@ entropySource = "/dev/urandom(generic posix)"
 -- as it is meant to be used by a PRG. This function reads bytes from
 -- '/dev/urandom'.
 --
--- Uses hGetBufExactly so that a short read or an error is raised as
--- an exception instead of leaving part of the buffer uninitialised.
+-- Reads in a loop until the buffer is full or fails, so that a short
+-- read does not leave part of the buffer uninitialised.
 getEntropy ::  BYTES Int -> Ptr Word8 -> IO (BYTES Int)
-getEntropy l ptr = withBinaryFile "/dev/urandom" ReadMode
-                   $ \ hand -> hGetBufExactly hand (unsafeRawPtr ptr) bytes >> pure l
-  where BYTES bytes = inBytes l
+getEntropy l@(BYTES n) ptr = withBinaryFile "/dev/urandom" ReadMode $ \ hand -> go hand 0
+  where go hand done
+          | done >= n = pure l
+          | otherwise = do
+              got <- hFillBuf hand (ptr `plusPtr` done) (BYTES (n - done))
+              case got of
+                BYTES g | g > 0     -> go hand (done + g)
+                _                   -> fail "/dev/urandom: could not read enough bytes"
