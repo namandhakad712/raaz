@@ -30,6 +30,19 @@ spec = do
     B2s.incrementalVsFull
     B2sAuth.incrementalVsFull
 
+  -- An empty key used to mac over uninitialised memory because the
+  -- key buffer is never zeroed and padWrite emits no padding for an
+  -- empty write. After the fix the mac for an empty key is
+  -- deterministic. Note that it is not equal to the mac of an all
+  -- zero key of block size, since the hash initialisation depends on
+  -- the key length (hashInit takes the length of the key).
+  describe "keyed mac for empty key" $ do
+    let msg = BS.pack [1,2,3]
+    it "blake2b: mac for empty key is deterministic" $
+      B2bAuth.auth (Key BS.empty) msg `shouldBe` B2bAuth.auth (Key BS.empty) msg
+    it "blake2s: mac for empty key is deterministic" $
+      B2sAuth.auth (Key BS.empty) msg `shouldBe` B2sAuth.auth (Key BS.empty) msg
+
   -- | Running the standard test cases.
   let process hand = parseWith (slurp hand) tests BS.empty
       slurp   hand = BS.hGetSome hand $ 32 * 1024

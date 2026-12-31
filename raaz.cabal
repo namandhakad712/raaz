@@ -1,7 +1,7 @@
 cabal-version: 3.0
 
 name:    raaz
-version: 0.3.13
+version: 0.4.0
 stability: experimental
 
 synopsis: Fast and type safe cryptography.
@@ -131,7 +131,6 @@ extra-doc-files: CHANGELOG.md
                , README.md
 
 extra-source-files:
-
                   --
                   -- C Header files are not included in cabal sdist
                   -- even if specified in include.
@@ -236,6 +235,7 @@ library core
                  , Raaz.Core.Transfer.Unsafe
                  , Raaz.Core.Types
                  , Raaz.Core.Types.Internal
+                 , Raaz.KeyExchange.X25519.Internal
                  , Raaz.Primitive.AEAD.Internal
                  , Raaz.Primitive.Blake2.Internal
                  , Raaz.Primitive.Sha2.Internal
@@ -245,6 +245,7 @@ library core
                  , Raaz.Primitive.Keyed.Internal
 
   other-modules: Raaz.Core.ByteSource
+               , Raaz.Core.KeyExchange
                , Raaz.Core.MonoidalAction
                , Raaz.Core.Parse
                , Raaz.Core.Parse.Unsafe
@@ -255,9 +256,11 @@ library core
                , Raaz.Core.Encode.Base64
                , Raaz.Core.Util.ByteString
                , Raaz.Core.Types.Pointer
+               , Raaz.Core.Types.Pointer.Internal
                , Raaz.Core.Types.Tuple
                , Raaz.Core.Types.Equality
                , Raaz.Core.Types.Endian
+               , Raaz.Core.Types.Endian.Internal
                , Raaz.Core.Types.Copying
 
   c-sources: core/cbits/raaz/core/endian.c
@@ -274,11 +277,13 @@ library libverse
   build-depends: core
   hs-source-dirs: libverse
   exposed-modules: Raaz.Verse.ChaCha20.C.Portable
+                 , Raaz.Verse.Curve25519.C.Portable
                  , Raaz.Verse.Sha512.C.Portable
                  , Raaz.Verse.Sha256.C.Portable
                  , Raaz.Verse.Blake2b.C.Portable
                  , Raaz.Verse.Poly1305.C.Portable
   c-sources: libverse/chacha20/c/portable.c
+           , libverse/curve25519/c/portable.c
            , libverse/sha256/c/portable.c
            , libverse/sha512/c/portable.c
            , libverse/blake2b/c/portable.c
@@ -504,8 +509,6 @@ library implementation
                   , raaz/hash/blake2/blake2b/constants.h
                   , raaz/hash/blake2/blake2s/constants.h
                   , raaz/cipher/chacha20/common.h
-
-
 
   -------------------------- Implementation of system entropy ----------------------------
   --
@@ -821,7 +824,6 @@ test-suite monocypher
 
   includes: monocypher-ed25519.h
           , monocypher.h
-
   build-tool-depends: hspec-discover:hspec-discover
   mixins: xchacha-indef requires (Implementation as ChaCha20.Implementation)
         , encrypt-api (Interface as Raaz.Encrypt.ChaCha20)

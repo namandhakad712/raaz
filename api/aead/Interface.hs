@@ -23,6 +23,7 @@ module Interface( -- * Locking and unlocking stuff
                 , unsafeLocked
                 , AEADMem
                 , name
+                , primName
                 , description
                 ) where
 
@@ -117,7 +118,7 @@ unlock = unlockWith ()
 -- memory in the following order.
 --
 -- 1. Initialise with key either using the `initialise` function or, by using
---    the `WriteAccessible` instance using the `mem.
+--    the `WriteAccessible` instance using the `mem`.
 -- 2. Initialise the nounce
 --
 -- We are then all set to go.
@@ -228,6 +229,10 @@ unsafeLocked = AEAD
 
 name :: String
 name = unwords [CI.name,"+", AI.name]
+
+-- | Name of the primitive
+primName :: String
+primName = CI.primName ++ "-" ++ AI.primName
 
 description :: String
 description = unwords [ "AEAD implementation based on",name]

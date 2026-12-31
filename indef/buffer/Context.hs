@@ -55,10 +55,11 @@ instance KnownNat n => Memory (Cxt n) where
   memoryAlloc     = Cxt <$> memoryAlloc <*> memoryAlloc <*> memoryAlloc
   unsafeToPointer = unsafeToPointer . cxtInternals
 
-{--
+{-- WILL NOT IMPLEMENT:
 
--- Unfortunately this require UndecidableInstances so we suppress
--- these instances.
+We would want to initialise the context and extract stuff from the
+context directly but this require UndecidableInstances so we suppress
+these instances.
 
 instance (KnownNat n, Initialisable Internals v) =>
   Initialisable (Cxt n) v where
@@ -70,6 +71,7 @@ instance (KnownNat n, Extractable Internals v) =>
   extract = extract . cxtInternals
 
 --}
+
 -- | Gives the number of blocks that can fit in the context.
 cxtBlockCount :: KnownNat n => Proxy (Cxt n) -> BlockCount Prim
 cxtBlockCount = bufferSize . fmap cxtBuf
@@ -199,7 +201,7 @@ unsafeWriteTo :: KnownNat n
               -> Cxt n
               -> IO (BYTES Int)
 unsafeWriteTo req dbuf cxt = do
-  ava <- getCxtBytes cxt           -- bytes available in the context
+  ava <- getCxtBytes cxt        -- bytes available in the context
   let satisfy  = min req ava    -- how much of the demand can be satisfied.
       leftover = ava - satisfy  -- the leftover bytes.
       srcPtr   = startPtr cxt `movePtr` leftover
@@ -236,24 +238,6 @@ unsafeFillFrom src cxt = do
       srcRemaining remSrc = unsafeSetCxtFull cxt >> return (Remaining remSrc)
     in fillBytes vacant src destPtr >>= withFillResult srcRemaining srcExhausted
 
-
--- | Starting with an empty context, run the given action on the src
--- reading a full buffer at a time. Ends when the src is
--- exhausted. The last chunk of bytes that is read is not processed
--- and is left in the buffer for later processing when more bytes are
--- added or when finalising the context.
-unsafeContinue :: (KnownNat n, ByteSource src)
-               => (BufferPtr -> BlockCount Prim -> Internals -> IO ())
-               -> src
-               -> Cxt n
-               -> IO ()
-unsafeContinue action src cxt = processChunks actFilled lastChunk src bufPtr bufSize
-  where actFilled = unsafeProcessBlocks action cxt
-        lastChunk nbytes = setBytes nbytes cxt
-        bufPtr           = startPtr cxt
-        bufSize          = cxtSize $ pure cxt
-
-
 -- | Update the context with data coming from the byte source. Used
 -- typically in the digest mode.
 unsafeUpdate :: (KnownNat n, ByteSource src)
@@ -266,7 +250,8 @@ unsafeUpdate action src cxt =
   where doNothing      = const $ return ()
         process remSrc = unsafeConsumeBlocks action cxt >> unsafeContinue action remSrc cxt
 
--- | Finalise the context with the last chunk of data.
+-- | Finalise the internals with what ever is available in the
+-- buffer. There are the last bytes of the stream.
 unsafeFinalise :: KnownNat n
                => (BufferPtr -> BYTES Int -> Internals -> IO ())
                -> Cxt n
@@ -274,3 +259,27 @@ unsafeFinalise :: KnownNat n
 unsafeFinalise action cxt@Cxt{..} = do
   ava <- getCxtBytes cxt
   unsafeWithBufferPtr action cxtBuf ava cxtInternals
+
+
+
+-- | This is similar to unsafeUpdate but we assume that we are
+-- starting with an empty context. We try to update the entire buffer
+-- each time. The last chunk might not be able to completely fill the
+-- buffer so the remaining bytes are left.
+unsafeContinue :: (KnownNat n, ByteSource src)
+               => (BufferPtr -> BlockCount Prim -> Internals -> IO ())
+               -> src
+               -> Cxt n
+               -> IO ()
+unsafeContinue action src cxt = processChunks
+  actFilled  -- When the source is not exhausted after filling the buffer
+             -- process the entire buffer
+  lastChunk  -- When the source is exhausted, update the count leaving the
+             -- bytes in the context for future calls.
+  src        -- the src
+  bufPtr     -- the buffer pointer
+  bufSize    -- and the size of the buffer.
+  where actFilled = unsafeProcessBlocks action cxt
+        lastChunk nbytes = setBytes nbytes cxt
+        bufPtr           = startPtr cxt
+        bufSize          = cxtSize $ pure cxt

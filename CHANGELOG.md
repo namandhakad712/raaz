@@ -1,5 +1,12 @@
 # Change log for [raaz].
 
+## [0.4.0] - Pending
+
+* New Cryptographic operations [PENDING]
+
+  - [ ] Key Exchange     (via X25519)
+  - [ ] Signature scheme (via ED25519)
+
 ## [0.3.13] - Dec 22, 2026
 
 Release to work with updated option parser and quickcheck
@@ -23,6 +30,7 @@ Release that supports ghc-9.8 (base 4.19)
 ## [0.3.8] - Oct 6, 2023
 
 Release that supports ghc-9.6 (base 4.18)
+
 
 ## [0.3.7] - Nov 14, 2022
 
@@ -59,7 +67,6 @@ Yet another missing header file sets.
 
 This release ensures that missing verse.h C header files. Without that
 the version on hackage was unbuildable.
-
 
 ## [0.3.0] - May 20, 2021
 

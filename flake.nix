@@ -16,6 +16,7 @@
         {
           devShell = pkgs.mkShell {
             buildInputs = [ pkgs.editorconfig-checker
+                            pkgs.zlib
                             compiler
                             cabal
                           ];

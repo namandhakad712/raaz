@@ -1,12 +1,6 @@
 {-# OPTIONS_HADDOCK hide                #-}
-{-# LANGUAGE GeneralizedNewtypeDeriving #-}
-{-# LANGUAGE MultiParamTypeClasses      #-}
 {-# LANGUAGE FlexibleInstances          #-}
-{-# LANGUAGE ForeignFunctionInterface   #-}
-{-# LANGUAGE DataKinds                  #-}
-{-# LANGUAGE ConstraintKinds            #-}
 {-# LANGUAGE TypeFamilies               #-}
-{-# LANGUAGE CPP                        #-}
 
 
 -- | This module exposes types that builds in type safety into some of
@@ -16,9 +10,15 @@
 module Raaz.Core.Types.Pointer
        ( -- * Pointers, offsets, and alignment
          -- $basics$
+
+         -- ** The class of pointer types.
+         Pointer(..), unsafeWithPointer, unsafeWithPointerCast
+       , AlignedPtr, ptrAlignment, unsafeAlign
+       , allocaBuffer, allocaSecure
+
          -- ** Type safe length units.
-         LengthUnit(..)
-       , BYTES(..)
+       , LengthUnit(..), Alignment
+       , BYTES
          -- *** Some length functions.
        , atLeast, atLeastAligned, atMost
        --  ** Type safe functions on Ptr
@@ -27,10 +27,6 @@ module Raaz.Core.Types.Pointer
        , movePtr, alignPtr, nextLocation
        , peekAligned, pokeAligned
 
-         -- ** The class of pointer types.
-       , Pointer(..), unsafeWithPointer, unsafeWithPointerCast
-       , AlignedPtr (..) , ptrAlignment, nextAlignedPtr
-       , allocaBuffer, allocaSecure
          -- ** Some low level pointer actions
        , wipeMemory
        , memset
@@ -42,7 +38,7 @@ module Raaz.Core.Types.Pointer
 
 import           Control.Exception     ( bracket_ )
 
-import           Data.Vector.Unboxed         ( MVector(..), Vector, Unbox )
+
 import           Foreign.Marshal.Alloc
 import           Foreign.Ptr           ( Ptr, castPtr         )
 import qualified Foreign.Ptr           as FP
@@ -50,27 +46,28 @@ import           Foreign.Storable      ( Storable, peek, poke )
 import qualified Foreign.Storable      as FS
 import           GHC.TypeLits
 
-import qualified Data.Vector.Generic         as GV
-import qualified Data.Vector.Generic.Mutable as GVM
-
 import Raaz.Core.Prelude
-import Raaz.Core.Types.Equality
 import Raaz.Core.Types.Copying
+import Raaz.Core.Types.Pointer.Internal
 
 -- $basics$
 --
 -- The main concepts introduced here are the following
 --
--- [`Pointer`:] The generic pointer type that is used through the
--- library.
+-- [`Pointer`:] The class of pointer types. Instances of this class
+-- supports operations like casting, allocating etc.
 --
--- [`LengthUnit`:] This class captures types units of length.
+-- [`LengthUnit`:] Often in cryptographic setting pointer offsets,
+-- buffer sizes are measured in different units, for example in bytes
+-- or as number of blocks of a primitive. We use different types for
+-- these lengths thereby avoiding bugs due to confusion in units.
+-- This type class captures all such types. Most functions that
+-- expects lengths like for example allocation functions, copying
+-- functions etc work with any instance of this class thereby avoiding
+-- length conversion bugs.
 --
 -- [`Alignment`:] A dedicated type that is used to keep track of
--- alignment constraints.  offsets in We have the generic pointer type
--- `Pointer` and distinguish between different length units at the
--- type level. This helps in to avoid a lot of length conversion
--- errors.
+-- alignment constraints.
 
 -------------------------- Length Units --------- -------------------
 
@@ -96,35 +93,6 @@ class (Enum u, Monoid u) => LengthUnit u where
   -- | Express the length units in bytes.
   inBytes :: u -> BYTES Int
 
--- | Type safe lengths/offsets in units of bytes.
-newtype BYTES a  = BYTES a
-        deriving ( Show, Eq, Equality, Ord, Enum, Integral
-                 , Real, Num, Storable, Bounded, Bits
-                 )
-
-instance Functor BYTES where
-   fmap f (BYTES x) = BYTES (f x)
-
-instance Num a => Semigroup (BYTES a) where
-  (<>) = (+)
-
-instance Num a => Monoid (BYTES a) where
-  mempty  = 0
-  mappend = (<>)
-
------------------------- Alignment --------------------------------
-
--- | Types to measure alignment in units of bytes.
-newtype Alignment = Alignment { unAlignment :: Int }
-        deriving ( Show, Eq, Ord, Enum)
-
-instance Semigroup Alignment where
-  (<>) a b = Alignment $ lcm (unAlignment a) (unAlignment b)
-
-instance Monoid Alignment where
-  mempty  = Alignment 1
-  mappend = (<>)
-
 ---------- Type safe versions of some pointer functions -----------------
 
 -- | Compute the size of a storable element.
@@ -141,7 +109,7 @@ movePtr ptr l = FP.plusPtr ptr offset
   where BYTES offset = inBytes l
 
 -- | Align pointer to the next alignment
-alignPtr :: Storable a => Ptr a -> Alignment -> Ptr a
+alignPtr :: Ptr a -> Alignment -> Ptr a
 alignPtr ptr = FP.alignPtr ptr . unAlignment
 
 -- | Size of the buffer to be allocated to store an element of type
@@ -380,10 +348,6 @@ memset :: (LengthUnit l, Pointer ptr)
 memset p w = void . unsafeWithPointer c_memset p w . inBytes
 {-# SPECIALIZE memset :: Ptr a -> Word8 -> BYTES Int -> IO () #-}
 
--- | The type @AlignedPtr n@ that captures pointers that are aligned
--- to @n@ byte boundary.
-newtype AlignedPtr (n :: Nat) a = AlignedPtr { forgetAlignment :: Ptr a}
-
 instance KnownNat n => Pointer (AlignedPtr n) where
   unsafeRawPtr  = forgetAlignment
   {-# INLINE unsafeRawPtr #-}
@@ -396,70 +360,14 @@ instance KnownNat n => Pointer (AlignedPtr n) where
           getProxy :: (AlignedPtr n a -> IO b) -> Proxy n
           getProxy _ = Proxy
 
--- | Given a raw pointer (i.e. element of type `Ptr`), returns the
--- next pointer aligned to @n@-bytes boundary.
-nextAlignedPtr :: (Storable a, KnownNat n) => Ptr a -> AlignedPtr n a
-nextAlignedPtr = alignIt
-  where alignIt ptr = AlignedPtr
-                      $ alignPtr ptr
-                      $ ptrAlignment
-                      $ getProxy alignIt
-        getProxy :: (Ptr a -> AlignedPtr n a) -> Proxy (AlignedPtr n a)
-        getProxy _  = Proxy
+-- | Unsafely gives the aligned version of the given pointer.
+unsafeAlign :: KnownNat n => Ptr a -> AlignedPtr n a
+unsafeAlign ptr = aptr
+  where alg = ptrAlignment (pure aptr)
+        aptr = AlignedPtr $ alignPtr ptr alg
 
 -- | Compute the alignment restriction.
 ptrAlignment :: KnownNat n => Proxy (AlignedPtr n a) -> Alignment
 ptrAlignment = Alignment . fromEnum . natVal . coerce
   where coerce :: Proxy (AlignedPtr n a) -> Proxy n
         coerce = const Proxy
---------------------------
-
-instance Unbox w => Unbox (BYTES w)
-newtype instance MVector s (BYTES w) = MV_BYTES (MVector s w)
-newtype instance Vector    (BYTES w) = V_BYTES  (Vector w)
-
-instance Unbox w => GVM.MVector MVector (BYTES w) where
-  {-# INLINE basicLength #-}
-  {-# INLINE basicUnsafeSlice #-}
-  {-# INLINE basicOverlaps #-}
-  {-# INLINE basicUnsafeNew #-}
-  {-# INLINE basicUnsafeReplicate #-}
-  {-# INLINE basicUnsafeRead #-}
-  {-# INLINE basicUnsafeWrite #-}
-  {-# INLINE basicClear #-}
-  {-# INLINE basicSet #-}
-  {-# INLINE basicUnsafeCopy #-}
-  {-# INLINE basicUnsafeGrow #-}
-  basicLength          (MV_BYTES v)           = GVM.basicLength v
-  basicUnsafeSlice i n (MV_BYTES v)           = MV_BYTES $ GVM.basicUnsafeSlice i n v
-  basicOverlaps (MV_BYTES v1) (MV_BYTES v2)   = GVM.basicOverlaps v1 v2
-
-  basicUnsafeRead  (MV_BYTES v) i             = BYTES <$> GVM.basicUnsafeRead v i
-  basicUnsafeWrite (MV_BYTES v) i (BYTES x)   = GVM.basicUnsafeWrite v i x
-
-  basicClear (MV_BYTES v)                     = GVM.basicClear v
-  basicSet   (MV_BYTES v)         (BYTES x)   = GVM.basicSet v x
-
-  basicUnsafeNew n                            = MV_BYTES <$> GVM.basicUnsafeNew n
-  basicUnsafeReplicate n     (BYTES x)        = MV_BYTES <$> GVM.basicUnsafeReplicate n x
-  basicUnsafeCopy (MV_BYTES v1) (MV_BYTES v2) = GVM.basicUnsafeCopy v1 v2
-  basicUnsafeGrow (MV_BYTES v)   n            = MV_BYTES <$> GVM.basicUnsafeGrow v n
-  basicInitialize (MV_BYTES v)                = GVM.basicInitialize v
-
-
-
-instance Unbox w => GV.Vector Vector (BYTES w) where
-  {-# INLINE basicUnsafeFreeze #-}
-  {-# INLINE basicUnsafeThaw #-}
-  {-# INLINE basicLength #-}
-  {-# INLINE basicUnsafeSlice #-}
-  {-# INLINE basicUnsafeIndexM #-}
-  {-# INLINE elemseq #-}
-  basicUnsafeFreeze (MV_BYTES v)            = V_BYTES  <$> GV.basicUnsafeFreeze v
-  basicUnsafeThaw (V_BYTES v)               = MV_BYTES <$> GV.basicUnsafeThaw v
-  basicLength (V_BYTES v)                   = GV.basicLength v
-  basicUnsafeSlice i n (V_BYTES v)          = V_BYTES $ GV.basicUnsafeSlice i n v
-  basicUnsafeIndexM (V_BYTES v) i           = BYTES   <$>  GV.basicUnsafeIndexM v i
-
-  basicUnsafeCopy (MV_BYTES mv) (V_BYTES v) = GV.basicUnsafeCopy mv v
-  elemseq _ (BYTES x)                       = GV.elemseq (undefined :: Vector a) x
